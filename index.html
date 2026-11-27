@@ -1305,6 +1305,7 @@
 <input type="file" id="pinCameraInput" accept="image/*" capture="environment" style="display:none">
 <input type="file" id="priceInput" accept=".xlsx,.xls,.csv" style="display:none">
 <input type="file" id="importInput" accept="application/json,.json,application/zip,.zip" style="display:none">
+<input type="file" id="importFolderInput" webkitdirectory directory multiple style="display:none">
 <input type="file" id="docxInput" accept=".docx" multiple style="display:none">
 <datalist id="knownIngredients"></datalist>
 <input type="file" id="pdfInput" accept=".pdf" style="display:none">
@@ -1914,6 +1915,7 @@ function openMoreSheet(){
       { icon:ic("download"), label:"Volledige backup (met foto's)", fn:()=>exportFullBackup() },
       { icon:ic("download"), label:"Alleen de gegevens (JSON)", fn:()=>exportData() },
       { icon:ic("importIcon"), label:"Backup terugzetten (zip of JSON)", fn:()=>document.getElementById("importInput").click() },
+      { icon:ic("importIcon"), label:"Backup terugzetten uit uitgepakte map", fn:()=>document.getElementById("importFolderInput").click() },
       { icon:ic("printer"), label:"Huidige receptlijst als PDF", fn:()=>exportRecipeListAsPDF(getVisibleRecipes()) },
     ]},
   ]);
@@ -5865,6 +5867,19 @@ async function importZip(file){
   let zip, text;
   try{ zip = await JSZip.loadAsync(file); text = await zip.file("backup.json").async("string"); }
   catch(e){ showToast("Dit is geen volledige backup van de Receptendatabase."); return; }
+  return restoreFull(text, (path)=>{ const f = zip.file("bestanden/" + path); return f ? f.async("blob") : null; });
+}
+// Same restore, but from an unzipped folder (the whole folder picked in the file dialog)
+async function importFolder(fileList){
+  const files = [...fileList];
+  const rel = (f)=>{ const p = (f.webkitRelativePath || f.name).split("/"); return p.length > 1 ? p.slice(1).join("/") : p[0]; };
+  const byPath = {}; files.forEach(f=>{ byPath[rel(f)] = f; });
+  const jsonFile = byPath["backup.json"] || files.find(f=>/\.json$/i.test(f.name));
+  if(!jsonFile){ showToast("In deze map staat geen backup.json. Kies de uitgepakte map van de volledige backup."); return; }
+  const text = await jsonFile.text();
+  return restoreFull(text, (path)=>byPath["bestanden/" + path] || null);
+}
+async function restoreFull(text, getFile){
   let parsed;
   try{ parsed = JSON.parse(text); }catch(e){ showToast("Ongeldig back-upbestand."); return; }
   if(!parsed || !Array.isArray(parsed.recipes)){ showToast("Dit bestand bevat geen geldige recepten."); return; }
@@ -5874,10 +5889,10 @@ async function importZip(file){
   showToast(`Terugzetten: ${urls.length} bestanden uploaden…`);
   for(let i = 0; i < urls.length; i += 4){
     await Promise.all(urls.slice(i, i + 4).map(async (u)=>{
-      const path = storagePathOf(u); const f = path && zip.file("bestanden/" + path);
+      const path = storagePathOf(u); const f = path && getFile(path);
       if(!f){ fail++; return; }
       try{
-        const blob = await f.async("blob");
+        const blob = await f;
         const ext = (path.split(".").pop() || "").toLowerCase();
         const type = ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
         map[u] = await uploadToStorage(path, blob, type); ok++;
@@ -6039,7 +6054,18 @@ document.getElementById("werkschemaOverlay").addEventListener("click", (e)=>{
 document.getElementById("deleteRecipe").innerHTML = ICONS.trash + " Verwijderen";
 document.getElementById("duplicateRecipeBtn").innerHTML = ICONS.copy + " Dupliceren";
 document.getElementById("exportBtn").addEventListener("click", exportFullBackup);
-document.getElementById("importBtn").addEventListener("click", ()=>document.getElementById("importInput").click());
+document.getElementById("importBtn").addEventListener("click", (e)=>{
+  e.stopPropagation();
+  const old = document.getElementById("importBackupMenu"); if(old){ old.remove(); return; }
+  const m = document.createElement("div"); m.id = "importBackupMenu"; m.className = "import-menu";
+  m.style.cssText = "position:fixed;z-index:200;";
+  const r = e.currentTarget.getBoundingClientRect(); m.style.top = (r.bottom + 8) + "px"; m.style.right = Math.max(8, window.innerWidth - r.right) + "px";
+  m.innerHTML = '<button data-k="file">Zip- of JSON-bestand kiezen</button><button data-k="folder">Uitgepakte map kiezen</button>';
+  m.addEventListener("click", (ev)=>{ const k = ev.target.closest("button")?.dataset.k; m.remove(); if(k === "file") document.getElementById("importInput").click(); if(k === "folder") document.getElementById("importFolderInput").click(); });
+  document.body.appendChild(m);
+  setTimeout(()=>document.addEventListener("click", ()=>m.remove(), {once:true}), 0);
+});
+document.getElementById("importFolderInput").addEventListener("change", (e)=>{ const fl = e.target.files; if(fl && fl.length) importFolder(fl); e.target.value = ""; });
 document.getElementById("importInput").addEventListener("change", (e)=>{
   const file = e.target.files && e.target.files[0];
   e.target.value = "";
