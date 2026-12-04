@@ -155,6 +155,11 @@
   .rcard-text{min-width:0;flex:1;}
   .rcard-title{display:block;width:100%;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .rcard-sub{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .pin-label{display:flex;align-items:center;gap:6px;}
+  .pin-label svg{width:13px;height:13px;}
+  .rcard-pin{display:inline-flex;vertical-align:-2px;margin-right:5px;color:var(--starter);}
+  .rcard-pin svg{width:12px;height:12px;}
+  .icon-btn-outline.pinned{background:var(--starter);color:#fff;border-color:var(--starter);}
   .rcard-check{width:20px;height:20px;border-radius:999px;background:var(--starter);display:grid;place-items:center;flex-shrink:0;}
 
   .new-recipe-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:11px;border-radius:12px;border:1.5px dashed var(--border2);color:var(--muted2);font-size:13.5px;font-weight:500;margin-bottom:2px;}
@@ -1347,7 +1352,7 @@ const SCHEMA = [
 // ---------------------------------------------------------------------------
 // State + persistence (localStorage — this file runs standalone, no server)
 // ---------------------------------------------------------------------------
-let state = { categoryOrder:[], hideWtTab:false, breadOrder:[], scales:{}, listIds:[], photos:{}, gallery:{}, attachments:{}, ingredientPrices:{}, priceAliases:{}, inspirations:[], useLargeUnits:false, recipes:[], selectedId:null, activeCategory:"__all__", searchQuery:"", mobileView:"list" };
+let state = { pinnedIds:[], categoryOrder:[], hideWtTab:false, breadOrder:[], scales:{}, listIds:[], photos:{}, gallery:{}, attachments:{}, ingredientPrices:{}, priceAliases:{}, inspirations:[], useLargeUnits:false, recipes:[], selectedId:null, activeCategory:"__all__", searchQuery:"", mobileView:"list" };
 
 function newId(){ return "r" + Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
 function findRecipe(id){ return state.recipes.find(x=>x.id===id); }
@@ -1636,6 +1641,7 @@ function applyStateData(parsed){
   state.breadOrder = parsed.breadOrder || [];
   state.categoryOrder = parsed.categoryOrder || [];
   state.hideWtTab = !!parsed.hideWtTab;
+  state.pinnedIds = parsed.pinnedIds || [];
   if(parsed.recipes && parsed.recipes.length) state.recipes = parsed.recipes;
   if(state.selectedId && state.selectedId !== "__schema__" && !findRecipe(state.selectedId)) state.selectedId = null;
 }
@@ -1707,7 +1713,7 @@ async function saveState(){
       inspirations: state.inspirations, priceAliases: state.priceAliases, werkschema: state.werkschema,
       recipes: state.recipes, useLargeUnits: state.useLargeUnits, breadOrder: state.breadOrder,
       categoryOrder: state.categoryOrder,
-      hideWtTab: state.hideWtTab,
+      hideWtTab: state.hideWtTab, pinnedIds: state.pinnedIds,
     };
     const { error } = await supabaseClient
       .from("bakboek_store")
@@ -1744,6 +1750,13 @@ function getScale(id){ return state.scales[id] ?? 1; }
 function setScale(id, val){
   state.scales[id] = Math.max(0.25, Math.min(10, val));
   saveState();
+  renderDetail();
+}
+function togglePin(id){
+  if(state.pinnedIds.includes(id)) state.pinnedIds = state.pinnedIds.filter(x=>x!==id);
+  else state.pinnedIds = [id, ...state.pinnedIds];
+  saveState();
+  renderSidebar();
   renderDetail();
 }
 function toggleList(id){
@@ -1818,6 +1831,7 @@ function showToast(msg){
 // Icons (inline SVG, no external deps)
 // ---------------------------------------------------------------------------
 const ICONS = {
+  pin:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l-1 7 3 3v2H7v-2l3-3z"/></svg>',
   camera:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
   x:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   minus:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>',
@@ -2123,12 +2137,13 @@ function renderSidebar(){
   const cardHTML = (r)=>{
     const photo = state.photos[r.id];
     const thumb = photo ? `<img class="rcard-thumb" src="${photo}" loading="lazy">` : `<div class="rcard-badge">${loafBadgeSVG()}</div>`;
+    const pinMark = (state.pinnedIds||[]).includes(r.id) ? `<span class="rcard-pin" title="Vastgepind">${ICONS.pin}</span>` : "";
     const check = state.listIds.includes(r.id) ? `<div class="rcard-check">${ICONS.check}</div>` : "";
     return `<button class="rcard ${r.id===state.selectedId?'active':''}" data-id="${r.id}">
       <div class="rcard-inner">
         ${thumb}
         <div class="rcard-text">
-          <div class="rcard-title">${r.wintertuin ? `<span class="wt-dot" title="Wintertuin">${WT_ICON}</span>` : ""}${r.title}</div>
+          <div class="rcard-title">${r.wintertuin ? `<span class="wt-dot" title="Wintertuin">${WT_ICON}</span>` : ""}${pinMark}${r.title}</div>
           <div class="rcard-sub">${r.sub}</div>
         </div>
         ${check}
@@ -2136,13 +2151,18 @@ function renderSidebar(){
     </button>`;
   };
   const showRecent = !searching && state.activeCategory === "__all__";
+  const pinnedRecipes = (!searching && state.activeCategory === "__all__") ? (state.pinnedIds||[]).map(id=>visible.find(r=>r.id===id)).filter(Boolean) : [];
   const recentIds = showRecent ? getRecentIds() : [];
-  const recentRecipes = recentIds.map(id=>visible.find(r=>r.id===id)).filter(Boolean).slice(0,6);
-  const restRecipes = recentRecipes.length ? visible.filter(r=>!recentRecipes.includes(r)) : visible;
+  const recentRecipes = recentIds.map(id=>visible.find(r=>r.id===id)).filter(r=>r && !pinnedRecipes.includes(r)).slice(0,6);
+  const restRecipes = visible.filter(r=>!recentRecipes.includes(r) && !pinnedRecipes.includes(r));
   const rl = `rlist ${gridOn ? "grid" : ""}`;
-  const listHTML = (recentRecipes.length
-      ? `<div class="list-label">Laatst gebruikt</div><div class="${rl}">${recentRecipes.map(cardHTML).join("")}</div><div class="list-label">Alle recepten</div>`
+  const listHTML = (pinnedRecipes.length
+      ? `<div class="list-label pin-label">${ICONS.pin} Vastgepind</div><div class="${rl}">${pinnedRecipes.map(cardHTML).join("")}</div>`
       : "")
+    + (recentRecipes.length
+      ? `<div class="list-label">Laatst gebruikt</div><div class="${rl}">${recentRecipes.map(cardHTML).join("")}</div>`
+      : "")
+    + ((recentRecipes.length || pinnedRecipes.length) ? `<div class="list-label">Alle recepten</div>` : "")
     + `<div class="${rl}">${restRecipes.map(cardHTML).join("")}</div>`;
   el.innerHTML = ((searching || state.activeCategory !== "__all__") ? "" : renderHeroHTML())
     + searchBar
@@ -2332,6 +2352,7 @@ function renderDetailInner(){
           <button class="icon-btn-outline" id="showCostBtn" title="Toon kostprijs">${ICONS.euro}</button>
           <button class="icon-btn-outline" id="printRecipe" title="Download dit recept als PDF">${ICONS.printer}</button>
           <button class="icon-btn-outline" id="addAttachment" title="${state.attachments[r.id] ? "Bijgevoegde PDF vervangen" : "PDF bijvoegen"}">${ICONS.filePdf}</button>
+          <button class="icon-btn-outline ${(state.pinnedIds||[]).includes(r.id)?"pinned":""}" id="pinRecipe" title="${(state.pinnedIds||[]).includes(r.id)?"Losmaken":"Vastpinnen om aan te werken"}">${ICONS.pin}</button>
           <button class="icon-btn-outline" id="editRecipe" title="Recept bewerken">${ICONS.edit}</button>
           <button class="list-toggle ${onList?'on':''}" id="listToggle">${onList ? "Op boodschappenlijst" : "+ Boodschappenlijst"}</button>
         </div>
@@ -2462,6 +2483,7 @@ function renderDetailInner(){
     renderDetail();
   });
   document.getElementById("listToggle").addEventListener("click", ()=>toggleList(r.id));
+  document.getElementById("pinRecipe").addEventListener("click", ()=>togglePin(r.id));
   document.getElementById("editRecipe").addEventListener("click", ()=>openEditor(r.id));
   document.getElementById("allergenStrip").addEventListener("click", ()=>openAllergenSheet(r.id));
   document.getElementById("showCostBtn").addEventListener("click", ()=>openCostModal(r.id));
@@ -5802,7 +5824,7 @@ function backupPayload(){
     photos: state.photos, gallery: state.gallery, attachments: state.attachments,
     ingredientPrices: state.ingredientPrices, inspirations: state.inspirations, priceAliases: state.priceAliases,
     werkschema: state.werkschema, useLargeUnits: state.useLargeUnits,
-    breadOrder: state.breadOrder, categoryOrder: state.categoryOrder, hideWtTab: state.hideWtTab,
+    breadOrder: state.breadOrder, categoryOrder: state.categoryOrder, hideWtTab: state.hideWtTab, pinnedIds: state.pinnedIds,
   };
 }
 function exportData(){
@@ -5940,6 +5962,7 @@ async function importData(file){
     if(parsed.breadOrder) state.breadOrder = parsed.breadOrder;
     if(parsed.categoryOrder) state.categoryOrder = parsed.categoryOrder;
     if(parsed.hideWtTab != null) state.hideWtTab = !!parsed.hideWtTab;
+    state.pinnedIds = parsed.pinnedIds || [];
     state.selectedId = state.recipes[0]?.id || null;
 
     // Older backups store photos/attachments as base64 text. Migrate those
