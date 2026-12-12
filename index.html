@@ -799,6 +799,7 @@
   .detail-bar{position:fixed;left:0;right:0;bottom:0;z-index:45;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.92);-webkit-backdrop-filter:saturate(1.4) blur(16px);backdrop-filter:saturate(1.4) blur(16px);border-top:1px solid var(--border);padding:8px 10px calc(8px + env(safe-area-inset-bottom));}
   .db-btn{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:62px;padding:5px 6px;font-size:10.5px;font-weight:500;color:var(--muted2);border-radius:12px;}
   .db-btn.on{color:var(--crust);font-weight:600;}
+  #dbPin.on svg{fill:currentColor;}
   .db-btn:active{transform:scale(.95);}
   .db-scale{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--extras-bg);border-radius:999px;padding:4px;}
   .db-scale button{width:42px;height:42px;border-radius:999px;background:#fff;display:grid;place-items:center;color:var(--ink);box-shadow:0 1px 2px rgba(44,58,45,.1);}
@@ -1882,6 +1883,7 @@ const TAB_ICONS = {
   insp: _ti('<path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>'),
   more: _ti('<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>'),
   back: _ti('<polyline points="15 18 9 12 15 6"/>'),
+  pin: _ti('<path d="M12 17v5"/><path d="M9 3h6l-1 7 3 3v2H7v-2l3-3z"/>'),
   cart: _ti('<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a1 1 0 0 0 1 .8H18a1 1 0 0 0 1-.8L21 7H6"/>'),
   grid: _ti('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
   settings: _ti('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
@@ -1969,6 +1971,7 @@ function renderTabBar(){
 }
 function openRecipeMoreSheet(r){
   openSheet(r.title, [{ id:"rec", items:[
+    { icon:ICONS.pin, label:(state.pinnedIds||[]).includes(r.id) ? "Losmaken" : "Vastpinnen om aan te werken", fn:()=>togglePin(r.id) },
     { icon:ICONS.edit, label:"Recept bewerken", fn:()=>openEditor(r.id) },
     { icon:ICONS.euro, label:"Calculatie", fn:()=>openCostModal(r.id) },
     { icon:WT_ICON, label: r.wintertuin ? "Van Wintertuin-kaart halen" : "Op Wintertuin-kaart zetten", fn:()=>toggleWintertuin(r.id) },
@@ -1979,7 +1982,6 @@ function openRecipeMoreSheet(r){
       const path = storagePathFromUrl(state.attachments[r.id]?.url);
       delete state.attachments[r.id]; saveState(); if(path) deleteFromStorage(path); renderDetail();
     } }] : []),
-    { icon:ICONS.scale || ICONS.edit, label: state.useLargeUnits ? "Toon in g en ml" : "Toon in kg en l", fn:()=>toggleUnits(!state.useLargeUnits) },
   ]}]);
 }
 function openBakkersschemaPage(){
@@ -2010,6 +2012,7 @@ function renderDetailBar(r){
   const bar = document.getElementById("detailBar");
   const scale = getScale(r.id);
   const onList = state.listIds.includes(r.id);
+  const pinned = (state.pinnedIds||[]).includes(r.id);
   bar.innerHTML = `
     <div class="db-scale">
       <button id="dbMinus" aria-label="Kleiner">${ICONS.minus}</button>
@@ -2017,11 +2020,13 @@ function renderDetailBar(r){
       <button id="dbPlus" aria-label="Groter">${ICONS.plus}</button>
     </div>
     <button class="db-btn ${onList ? "on" : ""}" id="dbList" aria-label="Boodschappenlijst">${TAB_ICONS.cart}</button>
+    <button class="db-btn ${pinned ? "on" : ""}" id="dbPin" aria-label="${pinned ? "Losmaken" : "Vastpinnen"}">${TAB_ICONS.pin}</button>
     <button class="db-btn" id="dbMore" aria-label="Meer">${TAB_ICONS.more}</button>`;
   document.getElementById("dbMinus").addEventListener("click", ()=>setScale(r.id, getScale(r.id)-0.25));
   document.getElementById("dbPlus").addEventListener("click", ()=>setScale(r.id, getScale(r.id)+0.25));
   document.getElementById("dbVal").addEventListener("click", ()=>setScale(r.id, 1));
   document.getElementById("dbList").addEventListener("click", ()=>toggleList(r.id));
+  document.getElementById("dbPin").addEventListener("click", ()=>togglePin(r.id));
   document.getElementById("dbMore").addEventListener("click", ()=>openRecipeMoreSheet(r));
 }
 function updateBottomBars(){
@@ -2377,10 +2382,6 @@ function renderDetailInner(){
         <div class="presets">
           ${presets.map(p=>`<button class="preset ${scale===p?'on':''}" data-p="${p}">${p}×</button>`).join("")}
         </div>
-        <div class="unit-toggle">
-          <button class="unit-opt ${!state.useLargeUnits?'on':''}" id="unitSmall">g/ml</button>
-          <button class="unit-opt ${state.useLargeUnits?'on':''}" id="unitLarge">kg/l</button>
-        </div>
       </div>
 
 
@@ -2511,8 +2512,6 @@ function renderDetailInner(){
   el.querySelectorAll(".preset").forEach(btn=>{
     btn.addEventListener("click", ()=>setScale(r.id, parseFloat(btn.dataset.p)));
   });
-  document.getElementById("unitSmall").addEventListener("click", ()=>toggleUnits(false));
-  document.getElementById("unitLarge").addEventListener("click", ()=>toggleUnits(true));
 }
 
 // --- Editable werkschema — falls back to the built-in SCHEMA until edited ---
