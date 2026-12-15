@@ -1593,6 +1593,13 @@ function getVisibleRecipes(){
   } else if(state.activeCategory && state.activeCategory !== "__all__"){
     if(state.activeCategory === "Brood") return getOrderedBreadRecipes();
     if(state.activeCategory === WT_TAB) return list.filter(r=>r.wintertuin);
+    if(state.activeCategory === BI_TAB){
+      // Bakery Institute: all recipes from that source, grouped per category (bread first), then by title.
+      const cats = getAllCategories();
+      const rank = c => c === "Brood" ? -1 : (cats.indexOf(c) === -1 ? 999 : cats.indexOf(c));
+      return list.filter(isBakeryInstitute).slice().sort((a,b)=>
+        rank(a.category||"Overig") - rank(b.category||"Overig") || a.title.localeCompare(b.title, "nl"));
+    }
     list = list.filter(r => (r.category || "Overig") === state.activeCategory);
   }
   return list;
@@ -2209,6 +2216,10 @@ function renderSidebar(){
 }
 
 const WT_TAB = "__wt__";
+// Extra tab for the Bakery Institute recipes. The recipes keep their own category (Brood, Dessert, ...)
+// and also show up here, recognised by their source ("Bakery Institute").
+const BI_TAB = "__bi__";
+function isBakeryInstitute(r){ return /^\s*bakery\s*instit/i.test(r.origin || ""); }
 // Category buttons in order, with the Wintertuin button placed where you numbered it (default: first).
 function getTabOrder(){
   const cats = getAllCategories();
@@ -2225,6 +2236,12 @@ function renderCategoryTabs(){
   if(!showWt && state.activeCategory === WT_TAB) state.activeCategory = "__all__";
   const tabs = [{key:"__all__", label:"Alles"}, ...getTabOrder().filter(c=>c !== WT_TAB || showWt)
     .map(c=>c === WT_TAB ? {key:WT_TAB, label:`<span class="tab-star">${WT_ICON}</span>Wintertuin`} : {key:c,label:c})];
+  // Bakery Institute tab: right after Brood (or at the end if there is no Brood tab).
+  if(state.recipes.some(isBakeryInstitute)){
+    const bi = {key:BI_TAB, label:"Bakery Institute"};
+    const bIdx = tabs.findIndex(t=>t.key === "Brood");
+    if(bIdx === -1) tabs.push(bi); else tabs.splice(bIdx+1, 0, bi);
+  } else if(state.activeCategory === BI_TAB) state.activeCategory = "__all__";
   const searching = !!(state.searchQuery||"").trim();
   bar.innerHTML = tabs.map(t=>`<button class="cat-tab ${(!searching && state.activeCategory===t.key)?'on':''}" data-cat="${t.key}">${t.label}</button>`).join("");
   bar.querySelectorAll(".cat-tab").forEach(btn=>{
@@ -3217,7 +3234,7 @@ async function exportRecipeListAsPDF(recipes){
       writeRecipeToPdf(doc, r);
     });
     const blob = doc.output("blob");
-    const label = state.activeCategory === WT_TAB ? "wintertuin" : state.activeCategory && state.activeCategory !== "__all__" ? state.activeCategory : "alle-recepten";
+    const label = state.activeCategory === WT_TAB ? "wintertuin" : state.activeCategory === BI_TAB ? "bakery-institute" : state.activeCategory && state.activeCategory !== "__all__" ? state.activeCategory : "alle-recepten";
     const filename = `bakboek-${slugify(label)}.pdf`;
     await shareOrDownloadPdf(blob, filename, filename);
   }catch(err){
@@ -3567,7 +3584,7 @@ function openEditor(id){
   }else{
     document.getElementById("editorTitle").textContent = "Nieuw recept";
     document.getElementById("editTitle").value = "";
-    const initialCat = state.activeCategory !== "__all__" && state.activeCategory !== WT_TAB ? state.activeCategory : null;
+    const initialCat = state.activeCategory !== "__all__" && state.activeCategory !== WT_TAB && state.activeCategory !== BI_TAB ? state.activeCategory : null;
     populateCategorySelect(initialCat);
     document.getElementById("editSub").value = "";
     document.getElementById("editLoaves").value = "";
