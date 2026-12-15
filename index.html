@@ -1591,14 +1591,12 @@ function getVisibleRecipes(){
       return getAllIngredientsFlat(r).some(i=>i.name.toLowerCase().includes(q));
     });
   } else if(state.activeCategory && state.activeCategory !== "__all__"){
-    if(state.activeCategory === "Brood") return getOrderedBreadRecipes();
+    // Brood tab: only your own bread; the Bakery Institute bread has its own tab.
+    if(state.activeCategory === "Brood") return getOrderedBreadRecipes().filter(r=>!isBakeryInstitute(r));
     if(state.activeCategory === WT_TAB) return list.filter(r=>r.wintertuin);
     if(state.activeCategory === BI_TAB){
-      // Bakery Institute: all recipes from that source, grouped per category (bread first), then by title.
-      const cats = getAllCategories();
-      const rank = c => c === "Brood" ? -1 : (cats.indexOf(c) === -1 ? 999 : cats.indexOf(c));
-      return list.filter(isBakeryInstitute).slice().sort((a,b)=>
-        rank(a.category||"Overig") - rank(b.category||"Overig") || a.title.localeCompare(b.title, "nl"));
+      // Bakery Institute tab: the bread from that source (their pastry stays under Dessert), in bread order.
+      return getOrderedBreadRecipes().filter(isBakeryInstitute);
     }
     list = list.filter(r => (r.category || "Overig") === state.activeCategory);
   }
@@ -2143,7 +2141,7 @@ function renderSidebar(){
         ? `<p class="journal-empty" style="padding:6px 2px;">Kies een categorie hierboven om recepten te zien.</p>`
         : `<p class="journal-empty" style="padding:6px 2px;">Geen recepten gevonden.</p>`)
     : "";
-  const breadInfo = (state.activeCategory === "Brood" && !searching)
+  const breadInfo = ((state.activeCategory === "Brood" || state.activeCategory === BI_TAB) && !searching)
     ? `<button class="info-chip" id="bakInfoBtn">${ICONS.book}<span>Bakkersinformatie</span><span class="info-chip-arrow">›</span></button>`
     : "";
   const cardHTML = (r)=>{
@@ -2216,8 +2214,8 @@ function renderSidebar(){
 }
 
 const WT_TAB = "__wt__";
-// Extra tab for the Bakery Institute recipes. The recipes keep their own category (Brood, Dessert, ...)
-// and also show up here, recognised by their source ("Bakery Institute").
+// Extra tab for the Bakery Institute bread. These recipes keep category "Brood" (so bread tools such as the
+// bakery planning still work) but are shown here instead of under the Brood tab. Recognised by their source.
 const BI_TAB = "__bi__";
 function isBakeryInstitute(r){ return /^\s*bakery\s*instit/i.test(r.origin || ""); }
 // Category buttons in order, with the Wintertuin button placed where you numbered it (default: first).
@@ -2237,7 +2235,7 @@ function renderCategoryTabs(){
   const tabs = [{key:"__all__", label:"Alles"}, ...getTabOrder().filter(c=>c !== WT_TAB || showWt)
     .map(c=>c === WT_TAB ? {key:WT_TAB, label:`<span class="tab-star">${WT_ICON}</span>Wintertuin`} : {key:c,label:c})];
   // Bakery Institute tab: right after Brood (or at the end if there is no Brood tab).
-  if(state.recipes.some(isBakeryInstitute)){
+  if(state.recipes.some(r=>isBakeryInstitute(r) && (r.category||"Overig")==="Brood")){
     const bi = {key:BI_TAB, label:"Bakery Institute"};
     const bIdx = tabs.findIndex(t=>t.key === "Brood");
     if(bIdx === -1) tabs.push(bi); else tabs.splice(bIdx+1, 0, bi);
