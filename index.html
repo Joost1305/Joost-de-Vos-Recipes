@@ -1520,6 +1520,24 @@ function getAllIngredientsFlat(r){
   return getIngredientGroups(r).flatMap(g => g.ingredients || []);
 }
 
+// Weight of the finished dough/product. A group such as "Vaste desem", "Kookstuk" or "Vulling" that is used
+// as an ingredient in another group (e.g. "Kookstuk 143 g" in the Deeg) is already counted there, so its own
+// ingredients are left out; otherwise the desem, kookstuk and vulling would be counted twice.
+function getDoughTotalGrams(r){
+  const groups = getIngredientGroups(r);
+  const norm = s => String(s||"").toLowerCase().replace(/\s+/g," ").trim();
+  const usedElsewhere = (g, gi) => {
+    const gn = norm(g.name);
+    if(!gn) return false;
+    return groups.some((o, oi) => oi !== gi && (o.ingredients||[]).some(i => {
+      const n = norm(i.name);
+      return n === gn || n.startsWith(gn + " ");
+    }));
+  };
+  return groups.reduce((sum, g, gi) => usedElsewhere(g, gi) ? sum
+    : sum + (g.ingredients||[]).reduce((s,i)=>s+(Number(i.g)||0),0), 0);
+}
+
 // Ingredient prep-checklist state — deliberately not persisted to Supabase,
 // since "did I already weigh this out" is only meaningful for the current
 // cooking session, not something worth syncing across devices/sessions.
@@ -2404,13 +2422,13 @@ function renderDetailInner(){
         const hasGroups = r.doughGroups && r.doughGroups.length > 1;
         if(r.category !== "Brood" && !hasGroups) return "";
         const allIng = getAllIngredientsFlat(r);
-        const totalG = allIng.reduce((s,i)=>s+i.g,0) * scale;
+        const totalG = getDoughTotalGrams(r) * scale;
         const totalFmt = formatAmount(totalG, "g");
         const label = r.category === "Brood" ? "Totaal deeg" : "Totaal";
         let extra = "";
         if(r.loaves){
           const scaledLoaves = Math.round(r.loaves * scale * 10) / 10;
-          const baseTotalG = allIng.reduce((s,i)=>s+i.g,0);
+          const baseTotalG = getDoughTotalGrams(r);
           const perLoaf = baseTotalG / r.loaves;
           const perLoafFmt = formatAmount(perLoaf, "g");
           const unitWord = getYieldUnitWord(r, scaledLoaves);
@@ -3111,12 +3129,12 @@ function writeRecipeToPdf(doc, r){
   const allIng = getAllIngredientsFlat(r);
   const hasGroups = r.doughGroups && r.doughGroups.length > 1;
   if(isBrood || hasGroups){
-    const totalG = allIng.reduce((s,i)=>s+i.g,0) * scale;
+    const totalG = getDoughTotalGrams(r) * scale;
     const label = isBrood ? "Totaal deeg" : "Totaal";
     let line = `${label}: ${formatAmount(totalG,"g")}`;
     if(r.loaves){
       const scaledLoaves = Math.round(r.loaves * scale * 10) / 10;
-      const baseTotalG = allIng.reduce((s,i)=>s+i.g,0);
+      const baseTotalG = getDoughTotalGrams(r);
       const perLoaf = baseTotalG / r.loaves;
       const unitWord = getYieldUnitWord(r, scaledLoaves);
       line += ` · ${fmt(scaledLoaves)} ${unitWord} × ~${formatAmount(perLoaf,"g")} per stuk`;
@@ -3287,11 +3305,11 @@ function openRecipePrintSheet(id){
 
   let doughTotalHtml = "";
   if(isBrood){
-    const totalG = allIng.reduce((s,i)=>s+i.g,0) * scale;
+    const totalG = getDoughTotalGrams(r) * scale;
     let extra = "";
     if(r.loaves){
       const scaledLoaves = Math.round(r.loaves * scale * 10) / 10;
-      const baseTotalG = allIng.reduce((s,i)=>s+i.g,0);
+      const baseTotalG = getDoughTotalGrams(r);
       const perLoaf = baseTotalG / r.loaves;
       const unitWord = getYieldUnitWord(r, scaledLoaves);
       extra = ` · ${fmt(scaledLoaves)} ${unitWord} × ~${formatAmount(perLoaf,"g")} per stuk`;
