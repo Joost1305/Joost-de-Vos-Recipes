@@ -1761,7 +1761,8 @@ function formatAmount(amount, unit){
     return `${fmt(amount)} ${unit}`;
   }
   if(state.useLargeUnits && amount >= 1000){
-    return `${fmt(amount/1000)} ${unit==="ml"?"l":"kg"}`;
+    const big = Math.round(amount)/1000;
+    return `${big.toLocaleString("nl-NL",{maximumFractionDigits:3})} ${unit==="ml"?"l":"kg"}`;
   }
   return `${fmt(amount)} ${unit}`;
 }
