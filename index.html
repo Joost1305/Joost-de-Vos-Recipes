@@ -1638,18 +1638,98 @@ function subscribeToRealtimeUpdates(){
   if(!supabaseClient) return;
   realtimeChannel = supabaseClient
     .channel("bakboek_store_changes")
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "bakboek_store", filter: "id=eq.main" }, (payload)=>{
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "bakboek_store", filter: "id=eq.main" }, ()=>{
       if(applyingRemoteUpdate) return;
-      const data = payload.new && payload.new.data;
-      if(!data) return;
-      applyStateData(data);
-      renderSidebar();
-      renderDetail();
-      renderFloatBar();
-      if(!document.getElementById("viewBake").classList.contains("hidden")) renderBake();
+      // The row is too big for Supabase to send in the change event, so always fetch it fresh.
+      refreshFromRemote();
     })
     .subscribe();
 }
+
+// --- Sync safety -------------------------------------------------------------------------------------------
+// The whole recipe book is one row. Without care, a device with an old copy would overwrite newer changes
+// made elsewhere (another device, or Claude writing straight into the database). So we remember what we last
+// loaded (lastSynced) and, before saving, merge: anything this device changed wins, anything it did not touch
+// is taken from the newest version in the database.
+let lastSynced = null;          // snapshot of the data as last loaded/saved
+let lastSyncedAt = null;        // its updated_at
+const SYNC_KEYS = ["scales","listIds","photos","gallery","attachments","ingredientPrices","inspirations",
+  "werkschema","priceAliases","recipes","useLargeUnits","breadOrder","categoryOrder","hideWtTab","pinnedIds"];
+function currentPayload(){
+  const o = {};
+  SYNC_KEYS.forEach(k=>{ o[k] = state[k]; });
+  return o;
+}
+const sameTime = (a,b) => !!a && !!b && Date.parse(a) === Date.parse(b);
+function snapshot(obj){ return JSON.parse(JSON.stringify(obj || {})); }
+const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+function merge3(base, local, remote){
+  if(same(local, base)) return remote;       // this device did not change it
+  if(same(remote, base)) return local;       // only this device changed it
+  // Both changed: merge per item for keyed objects and for the recipe list, otherwise this device wins.
+  const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+  if(isObj(local) && isObj(remote)){
+    const out = {}; const b = isObj(base) ? base : {};
+    new Set([...Object.keys(b), ...Object.keys(local), ...Object.keys(remote)]).forEach(k=>{
+      const v = merge3(b[k], local[k], remote[k]);
+      if(v !== undefined) out[k] = v;
+    });
+    return out;
+  }
+  return local;
+}
+function mergeRecipes(base, local, remote){
+  const byId = arr => new Map((arr||[]).map(r=>[r.id, r]));
+  const B = byId(base), L = byId(local), R = byId(remote);
+  const out = [];
+  const seen = new Set();
+  (remote||[]).forEach(r=>{            // keep the database order, then add new local recipes
+    const id = r.id; seen.add(id);
+    const b = B.get(id), l = L.get(id);
+    if(!l){ if(!b) out.push(r); return; }               // deleted here: drop it (unless new remotely)
+    out.push(same(l, b) ? r : (same(r, b) ? l : l));
+  });
+  (local||[]).forEach(l=>{ if(!seen.has(l.id) && !B.has(l.id)) out.push(l); });  // new on this device
+  return out;
+}
+function mergeWithRemote(remote){
+  const base = lastSynced || {};
+  const local = currentPayload();
+  const out = {};
+  SYNC_KEYS.forEach(k=>{
+    out[k] = k === "recipes" ? mergeRecipes(base.recipes, local.recipes, remote.recipes)
+                             : merge3(base[k], local[k], remote[k]);
+  });
+  return out;
+}
+function rerenderAll(){
+  renderSidebar();
+  renderDetail();
+  renderFloatBar();
+  const bake = document.getElementById("viewBake");
+  if(bake && !bake.classList.contains("hidden")) renderBake();
+}
+let refreshing = false;
+async function refreshFromRemote(){
+  if(!supabaseClient || refreshing) return;
+  refreshing = true;
+  try{
+    const { data, error } = await supabaseClient.from("bakboek_store").select("data, updated_at").eq("id","main").maybeSingle();
+    if(error || !data || !data.data) return;
+    if(sameTime(data.updated_at, lastSyncedAt)) return;
+    // Keep anything changed on this device that is not saved yet.
+    const merged = lastSynced ? mergeWithRemote(data.data) : data.data;
+    applyStateData(merged);
+    lastSynced = snapshot(data.data);
+    lastSyncedAt = data.updated_at;
+    rerenderAll();
+  }catch(e){ console.error("Vernieuwen mislukt", e); }
+  finally{ refreshing = false; }
+}
+// Catch up when the app comes back to the foreground (a phone that slept misses change events).
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) refreshFromRemote(); });
+window.addEventListener("focus", ()=>refreshFromRemote());
+// -------------------------------------------------------------------------------------------------------------
 
 function applyStateData(parsed){
   state.scales = parsed.scales || {};
@@ -1678,13 +1758,15 @@ async function loadState(){
   try{
     const { data, error } = await supabaseClient
       .from("bakboek_store")
-      .select("data")
+      .select("data, updated_at")
       .eq("id", "main")
       .maybeSingle();
     if(error) throw error;
 
     if(data && data.data && Object.keys(data.data).length){
       applyStateData(data.data);
+      lastSynced = snapshot(data.data);
+      lastSyncedAt = data.updated_at;
 
       // One-time migration: recipes saved before "category" existed have none —
       // they were all bread, so backfill and persist the fix.
@@ -1731,18 +1813,25 @@ async function saveState(){
   }
   try{
     applyingRemoteUpdate = true;
-    const payload = {
-      scales: state.scales, listIds: state.listIds, photos: state.photos, gallery: state.gallery,
-      attachments: state.attachments, ingredientPrices: state.ingredientPrices,
-      inspirations: state.inspirations, priceAliases: state.priceAliases, werkschema: state.werkschema,
-      recipes: state.recipes, useLargeUnits: state.useLargeUnits, breadOrder: state.breadOrder,
-      categoryOrder: state.categoryOrder,
-      hideWtTab: state.hideWtTab, pinnedIds: state.pinnedIds,
-    };
+    let payload = currentPayload();
+    // Has someone else saved since we last loaded? Then merge instead of overwriting their changes.
+    const { data: remoteRow, error: readErr } = await supabaseClient
+      .from("bakboek_store").select("data, updated_at").eq("id","main").maybeSingle();
+    if(readErr) throw readErr;
+    let merged = false;
+    if(remoteRow && remoteRow.data && lastSynced && !sameTime(remoteRow.updated_at, lastSyncedAt)){
+      payload = mergeWithRemote(remoteRow.data);
+      applyStateData(payload);
+      merged = true;
+    }
+    const savedAt = new Date().toISOString();
     const { error } = await supabaseClient
       .from("bakboek_store")
-      .upsert({ id: "main", data: payload, updated_at: new Date().toISOString() });
+      .upsert({ id: "main", data: payload, updated_at: savedAt });
     if(error) throw error;
+    lastSynced = snapshot(payload);
+    lastSyncedAt = savedAt;
+    if(merged) rerenderAll();
   }catch(e){
     console.error(e);
     const detail = (e && (e.message || e.error_description || e.hint)) || JSON.stringify(e);
