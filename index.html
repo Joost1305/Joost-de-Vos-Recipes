@@ -143,6 +143,12 @@
   }
 
   .table-wrap{width:100%;overflow-x:auto;}
+  table.ref-table{width:100%;border-collapse:collapse;table-layout:auto;}
+  table.ref-table th{position:sticky;top:0;background:var(--extras-bg);text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--muted2);padding:8px 6px;}
+  table.ref-table td{font-size:13px;line-height:1.3;padding:7px 6px;border-bottom:1px solid var(--border2);vertical-align:top;}
+  table.ref-table td.ref-first{font-weight:600;min-width:104px;}
+  table.ref-table tbody tr:nth-child(even){background:rgba(0,0,0,.025);}
+  @media (max-width:760px){ table.ref-table th{padding:7px 4px;font-size:10px;} table.ref-table td{font-size:12px;padding:7px 4px;} table.ref-table td.ref-first{min-width:88px;} }
 
   /* sidebar */
   .sidebar{display:flex;flex-direction:column;gap:10px;min-width:0;}
@@ -1558,6 +1564,13 @@ function wirePrepChecks(recipeId){
   });
 }
 
+function renderRefTableHTML(r){
+  const t = r.refTable;
+  const head = t.headers.map(h=>`<th>${h}</th>`).join("");
+  const body = t.rows.map(row=>`<tr>${row.map((c,i)=>`<td class="${i===0?"ref-first":""}">${c||"–"}</td>`).join("")}</tr>`).join("");
+  const extras = r.extras && r.extras.length ? `<div class="extras">${r.extras.map(e=>`<p>${e}</p>`).join("")}</div>` : "";
+  return `<div class="table-wrap"><table class="ref-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${extras}`;
+}
 function renderBroodGroupsHTML(r, scale){
   const groups = getIngredientGroups(r);
   const showPct = r.category === "Brood";
@@ -2495,7 +2508,7 @@ function renderDetailInner(){
 
       ${crustDividerSVG()}
 
-      <div class="scale-row">
+      <div class="scale-row" ${r.refTable?'style="display:none"':""}>
         <span class="scale-label">Schaal</span>
         <div class="stepper">
           <button id="scaleDown">${ICONS.minus}</button>
@@ -2536,7 +2549,7 @@ function renderDetailInner(){
         </div>
       ` : ""}
 
-      ${(r.doughGroups && r.doughGroups.length > 1) ? renderBroodGroupsHTML(r, scale) : `
+      ${r.refTable ? renderRefTableHTML(r) : (r.doughGroups && r.doughGroups.length > 1) ? renderBroodGroupsHTML(r, scale) : `
       <div class="table-wrap">
       <table>
         <thead><tr><th class="check-col"></th>${r.category==="Brood" ? `<th class="r">%</th>` : ""}<th>Ingrediënt</th><th class="r">Hoeveelheid</th></tr></thead>
